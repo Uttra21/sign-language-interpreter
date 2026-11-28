@@ -21,3 +21,8 @@ data/processed/*.csv
 
 # Temporary model
 models/cnn_sanity_check.pth
+# Downloaded automatically on first run
+models/hand_landmarker.task
+
+# External evaluation images
+data/external/

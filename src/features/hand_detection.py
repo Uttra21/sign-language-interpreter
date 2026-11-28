@@ -1,86 +1,42 @@
+"""Show detected hand landmarks on the webcam feed (a quick MediaPipe check).
+
+    python src/features/hand_detection.py        # Q to quit
+"""
+
+import time
+
 import cv2
-import mediapipe as mp
+
+from landmarks import HAND_CONNECTIONS, create_landmarker, detect
 
 
-# -----------------------------
-# Initialize MediaPipe Hands
-# -----------------------------
-mp_hands = mp.solutions.hands
-mp_drawing = mp.solutions.drawing_utils
-
-hands = mp_hands.Hands(
-    static_image_mode=False,
-    max_num_hands=2,
-    min_detection_confidence=0.5,
-    min_tracking_confidence=0.5
-)
-
-
-# -----------------------------
-# Start Webcam
-# -----------------------------
-cap = cv2.VideoCapture(0)
-
-if not cap.isOpened():
-    print("ERROR: Could not open webcam.")
-    exit()
-
-print("Webcam started.")
-print("Show your hand to the camera.")
-print("Press Q to quit.")
-
-
-# -----------------------------
-# Main Loop
-# -----------------------------
-while True:
-
-    success, frame = cap.read()
-
-    if not success:
-        print("ERROR: Could not read webcam frame.")
-        break
-
-    # Mirror the webcam
-    frame = cv2.flip(frame, 1)
-
-    # OpenCV uses BGR
-    # MediaPipe expects RGB
-    rgb_frame = cv2.cvtColor(
-        frame,
-        cv2.COLOR_BGR2RGB
-    )
-
-    # Detect hands
-    results = hands.process(rgb_frame)
-
-    # Draw hand landmarks
-    if results.multi_hand_landmarks:
-
-        for hand_landmarks in results.multi_hand_landmarks:
-
-            mp_drawing.draw_landmarks(
-                frame,
-                hand_landmarks,
-                mp_hands.HAND_CONNECTIONS
-            )
-
-    # Display webcam
-    cv2.imshow(
-        "Sign Language - Hand Detection",
-        frame
-    )
-
-    # Press Q to quit
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
+def main():
+    landmarker, mp = create_landmarker(video=True)
+    cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        raise RuntimeError("Could not open the webcam.")
+    print("Show your hand to the camera. Press Q to quit.")
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            lm, hand = detect(landmarker, mp, cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), int(time.time() * 1000))
+            if lm is not None:
+                h, w = frame.shape[:2]
+                pts = [(int(x * w), int(y * h)) for x, y, _ in lm]
+                for a, b in HAND_CONNECTIONS:
+                    cv2.line(frame, pts[a], pts[b], (80, 200, 120), 2)
+            view = cv2.flip(frame, 1)
+            cv2.putText(view, f"Hand: {hand or 'none'}", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+            cv2.imshow("Hand detection", view)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+        landmarker.close()
 
 
-# -----------------------------
-# Cleanup
-# -----------------------------
-cap.release()
-cv2.destroyAllWindows()
-hands.close()
-
-print("Webcam stopped.")
+if __name__ == "__main__":
+    main()

@@ -1,194 +1,140 @@
-# Real-Time Sign Language Interpreter 
+# Real-Time Sign Language Interpreter
 
-A computer vision and deep learning-based system for recognising American Sign Language (ASL) alphabet gestures using hand landmark detection and image classification.
+[![Live demo](https://img.shields.io/badge/Live%20demo-webcam%20in%20your%20browser-6b4fd8)](https://uttra21.github.io/sign-language-interpreter/)
 
-The project uses **PyTorch, MediaPipe and OpenCV** to recognise static hand gestures and perform real-time predictions through a webcam.
+Recognises the American Sign Language (ASL) fingerspelling alphabet from a webcam. MediaPipe detects 21 hand landmarks per frame, and a small neural network trained on those landmarks predicts the letter. Holding a letter steady types it, and the *space* and *del* signs edit the text.
 
-##  Project Overview
+The [live demo](https://uttra21.github.io/sign-language-interpreter/) runs the whole pipeline in the browser: MediaPipe Hand Landmarker in WebAssembly plus the trained network in plain JavaScript. No video leaves the device.
 
-The system explores two approaches to ASL alphabet recognition:
+The project also includes a CNN that classifies raw images, for comparison.
 
-1. **CNN-based Image Classification:** A Convolutional Neural Network trained to classify ASL alphabet images.
-2. **Landmark-based Recognition:** A neural network that uses 63 hand landmark features extracted through MediaPipe.
+## How it works
 
-The landmark-based model is integrated with a webcam interface for real-time gesture recognition.
+```
+webcam frame ──► MediaPipe Hand Landmarker ──► 21 landmarks (x, y, z)
+                                                   │
+                     mirror left hands to the training hand
+                     subtract the wrist, scale by the largest wrist distance
+                                                   │
+                                     63 features ──► MLP ──► letter probabilities
+                                                                  │
+                                     majority vote over the last 10 frames
+                                     hold for 1 s ──► append to text
+```
 
-##  Features
+**Landmark network:** 63 → 128 → 64 → 28 (A–Z, space, del), with ReLU, batch normalisation and dropout, and 18k parameters. It is trained with class-weighted cross-entropy and Adam for 30 epochs. The "nothing" class is handled by the hand detector: no hand means no prediction.
 
-- ASL alphabet recognition (A–Z).
-- Additional classes: Space and Delete.
-- Hand detection and landmark extraction using MediaPipe.
-- 63-dimensional hand landmark feature representation.
-- Wrist-relative coordinate normalisation.
-- Real-time webcam-based inference.
-- Top-3 prediction confidence display.
-- CNN and landmark-based model implementations.
+**CNN baseline:** 3 conv blocks (32/64/128 channels) and two fully connected layers on 64×64 RGB images, 29 classes, trained for 10 epochs in [the notebook](notebooks/ASL_CNN_Training.ipynb).
 
-##  Technologies Used
+## Datasets
 
-| Category | Technologies |
-|---|---|
-| Programming Language | Python |
-| Deep Learning | PyTorch |
-| Computer Vision | OpenCV, MediaPipe |
-| Data Processing | NumPy, Pandas |
-| Machine Learning | Scikit-learn |
-| Visualisation | Matplotlib, Seaborn |
-| Development | Jupyter Notebook, VS Code |
+- **Training:** [ASL Alphabet](https://www.kaggle.com/datasets/grassknoted/asl-alphabet) (Kaggle). It has 87,000 images at 200×200 px across 29 classes, 3,000 per class, split 70 / 15 / 15 with stratification.
+- **Independent evaluation:** [American Sign Language Letters](https://public.roboflow.com/object-detection/american-sign-language-letters) by David Lee (public domain, [Hugging Face mirror](https://huggingface.co/datasets/EitanG98/asl_letters)). It has 720 photos of 26 letters taken by different people in different settings, and none of it was used for training.
 
-##  Model Architecture
+## Results
 
-### 1. CNN-based Model
+### On the Kaggle test split
 
-A Convolutional Neural Network trained on ASL alphabet images to learn visual features and classify hand gestures.
+| Model | Test accuracy | Notes |
+|---|---:|---|
+| CNN (images) | 99.84% | 13,050 test images |
+| Landmark network | 99.03% (macro F1 0.989) | 9,545 test images where MediaPipe detected a hand (75.8% of the 12,600 test images for the 28 classes) |
 
-- Training dataset: 60,900 images
-- Validation dataset: 13,050 images
-- Test dataset: 13,050 images
-- Best validation accuracy: 99.88%
-- Held-out test accuracy: **99.84%**
-- Number of classes: 29
+These numbers say little about real use. Each Kaggle class is about 3,000 frames of one signer filmed against one background, so a random split places near-identical frames in both training and test.
 
-### 2. Landmark-based Model
+### On the independent dataset (different people and backgrounds)
 
-MediaPipe Hands extracts 21 hand landmarks, with each landmark containing X, Y and Z coordinates.
-
-This produces 63 numerical features per hand.
-
-**Preprocessing:**
-- Extract 21 hand landmarks.
-- Normalise coordinates relative to the wrist.
-- Apply scale normalisation using the maximum landmark distance.
-- Flatten the coordinates into a 63-dimensional feature vector.
-
-**Neural Network Architecture:**
-
-- Input layer: 63 features
-- Hidden layer 1: 128 neurons
-- Hidden layer 2: 64 neurons
-- Output layer: 28 classes
-- Activation: ReLU
-- Regularisation: Dropout and Batch Normalisation
-
-**Evaluation Results:**
-
-| Metric | Result |
+| | Result |
 |---|---:|
-| Test Accuracy | 99.03% |
-| Macro F1-score | 0.9889 |
-| Weighted F1-score | 0.9903 |
+| Hand detected by MediaPipe | 91.5% (659 / 720) |
+| Top-1 accuracy on detected hands | **50.4%** |
+| Top-3 accuracy on detected hands | 66.0% |
+| Top-1 accuracy over all images (no hand = wrong) | 46.1% |
 
-*Note: These results represent held-out dataset evaluation, not real-world webcam accuracy.*
+Chance level is about 4%. Letters with a distinctive shape work well: S 97%, K 96%, W 91%, I 90%, B 87%. Letters that differ only in finger or thumb placement are much harder: D, N and T get 0%, X 12%, C 18%. The most common confusions are N→S, X↔D, M→S and H/G→Q. J and Z are motion signs, so a single frame cannot represent them.
 
-The landmark model uses 28 classes (A–Z, Space and Delete). The absence of a detected hand is handled separately as "Nothing".
+![External confusion matrix](results/external_confusion_matrix.png)
 
-##  Project Structure
+Reproduce with `python src/models/evaluate_external.py <folder>` (see below). Per-image results are in [`results/external_eval.csv`](results/external_eval.csv).
+
+### Browser and Python give the same predictions
+
+On 78 images, the browser demo and the Python pipeline agree on hand detection for 77, and get the same top-1 accuracy (37 vs 36 correct). The model was trained on features from MediaPipe's older `mp.solutions.hands` API. The current Tasks API, used here and in the browser, gives the same accuracy on the independent set (48.8% vs 48.4% without hand mirroring).
+
+## Project structure
 
 ```text
 sign-language-interpreter/
-│
-├── app/
-├── data/
-│   ├── processed/
-│   ├── landmarks/
-│   └── raw/
-│
+├── docs/                      browser demo (GitHub Pages)
+│   ├── index.html
+│   └── landmark_model.json    exported network weights
+├── deploy/
+│   └── export_web_model.py    exports models/asl_landmark_best.pth for the browser
 ├── models/
-│   ├── asl_cnn_best.pth
-│   └── asl_landmark_best.pth
-│
+│   ├── asl_landmark_best.pth  landmark network
+│   └── asl_cnn_best.pth       CNN
 ├── notebooks/
-│   └── ASL_CNN_Training.ipynb
-│
-├── results/
-│
-├── screenshots/
-│
+│   └── ASL_CNN_Training.ipynb CNN training on Colab
+├── results/                   evaluation outputs and figures
 ├── src/
-│   ├── data/
-│   ├── features/
-│   ├── inference/
-│   ├── models/
-│   └── utils/
-│
+│   ├── data/                  dataset exploration, splits, landmark extraction
+│   ├── features/              MediaPipe landmark extraction and normalisation (landmarks.py)
+│   ├── inference/             webcam interpreter and image prediction scripts
+│   └── models/                model definitions, training, evaluation
 ├── requirements.txt
-├── README.md
-└── .gitignore
+└── README.md
 ```
 
-##  Installation and Setup
+## Setup
 
-### 1. Clone the repository
+Requires Python 3.9–3.12 (the versions MediaPipe provides wheels for).
 
 ```bash
 git clone https://github.com/Uttra21/sign-language-interpreter.git
 cd sign-language-interpreter
-```
-
-### 2. Create a virtual environment
-
-```bash
 python -m venv venv
-```
-
-Activate it:
-
-**Windows:**
-```bash
-venv\Scripts\activate
-```
-
-**Linux/macOS:**
-```bash
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
+source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 4. Run the webcam interpreter
+The MediaPipe hand model (`models/hand_landmarker.task`, 7.8 MB) downloads automatically on first run.
 
-Make sure your trained landmark model is available at:
-
-```text
-models/asl_landmark_best.pth
-```
-
-Run:
+### Webcam interpreter
 
 ```bash
-python src/inference/landmark_webcam.py
+python src/inference/landmark_webcam.py            # --camera 1 for another camera
 ```
 
-Allow webcam access and show ASL hand gestures in front of the camera.
+Hold a sign steady for about a second to add it to the text line. Press **C** to clear and **Q** to quit.
 
-Press **Q** to exit.
+### Evaluate on the independent dataset
 
-##  Results
+```bash
+pip install huggingface_hub
+python -c "from huggingface_hub import snapshot_download; snapshot_download('EitanG98/asl_letters', repo_type='dataset', local_dir='data/external', allow_patterns='train_val/*')"
+python src/models/evaluate_external.py data/external/train_val
+```
 
-The project achieved:
+### Retrain the landmark network
 
-- 99.84% held-out test accuracy using the CNN model.
-- 99.03% held-out test accuracy using the landmark-based model.
-- Real-time webcam inference using MediaPipe and PyTorch.
+1. Download the Kaggle dataset into `data/raw/`.
+2. Run `python src/data/create_splits.py`.
+3. Run `python src/data/extract_landmarks.py`.
+4. Run `python src/models/train_landmark_model.py` and then `python src/models/test_landmark_model.py`.
 
-These are separate evaluations of the two models and should not be interpreted as webcam recognition accuracy.
+After retraining, run `python deploy/export_web_model.py` to update the browser demo.
 
-##  Future Improvements
+## Deployment
 
-- Improve real-world webcam recognition consistency.
-- Implement temporal prediction smoothing.
-- Develop sentence formation from recognised gestures.
-- Integrate text-to-speech functionality.
-- Extend the system towards continuous sign language recognition.
+The demo in `docs/` is a static page served by GitHub Pages (**Settings → Pages → Deploy from a branch → `main` / `docs`**). It loads MediaPipe Tasks Vision from jsDelivr and the hand model from Google's model storage. The 214 kB `landmark_model.json` holds the trained network, which runs as a few lines of JavaScript with no ML runtime.
 
-##  Author
+## Limitations and future work
 
-**Uttra Manhas**
+- **Generalisation:** training on a single signer and background limits accuracy on new people. Training on several datasets (or the independent set with a held-out split) and augmenting the landmarks with rotation, scale and noise are the most direct improvements.
+- **Similar hand shapes:** M, N, S, T, A, D and X differ mainly in thumb and finger positions that the landmark coordinates capture weakly. Joint-angle features or a small image crop alongside the landmarks may help.
+- **Motion letters:** J and Z need a sequence model over several frames.
+- **Fingerspelling only:** full sign language includes motion, facial expression and grammar beyond the alphabet.
 
-B.Tech – Computer Science and Engineering
+## Author
 
-GitHub: [@Uttra21](https://github.com/Uttra21)
+**Uttra Manhas**, B.Tech in Computer Science and Engineering. GitHub: [@Uttra21](https://github.com/Uttra21)

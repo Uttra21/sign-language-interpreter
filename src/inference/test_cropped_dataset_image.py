@@ -3,7 +3,6 @@ import sys
 
 import cv2
 import torch
-import mediapipe as mp
 
 from PIL import Image
 from torchvision import transforms
@@ -24,6 +23,8 @@ sys.path.append(
 )
 
 from cnn_model import ASLCNN
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "features")))
+from landmarks import LegacyHands, draw_landmarks  # MediaPipe Tasks with the old Hands interface
 
 
 # ============================================================
@@ -96,9 +97,8 @@ transform = transforms.Compose([
 # MediaPipe
 # ============================================================
 
-mp_hands = mp.solutions.hands
 
-hands = mp_hands.Hands(
+hands = LegacyHands(
     static_image_mode=True,
     max_num_hands=1,
     min_detection_confidence=0.5
