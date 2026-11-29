@@ -96,7 +96,7 @@
     </aside>
   </div>
 
-  <p class="note"><strong>What to expect.</strong> The model was trained on one public dataset (a single signer in front of one background). On photos of different people it identifies about half of the letters correctly, and the right letter is in its top three about two thirds of the time. Letters with similar hand shapes (M/N, D, T, X) are the hardest. J and Z involve motion, so a single frame cannot capture them. Good lighting and a plain background help.</p>
+  <p class="note"><strong>What to expect.</strong> <span id="expect">On photos of people it was not trained on, the model identifies about half of the letters correctly, and the right letter is in its top three about two thirds of the time.</span> Letters with similar hand shapes (M/N, D, T, X) are the hardest. J and Z involve motion, so a single frame cannot capture them. Good lighting and a plain background help.</p>
 
   <footer>
     Source code, training and evaluation: <a href="https://github.com/Uttra21/sign-language-interpreter">GitHub</a>.
@@ -240,6 +240,9 @@ function loadPhoto(file) {
 async function init() {
   try {
     net = await (await fetch("landmark_model.json")).json();
+    if (net.metrics?.external_top1) {
+      $("expect").textContent = `On photos of people it was not trained on, the model identifies ${Math.round(net.metrics.external_top1 * 100)}% of letters correctly, and the right letter is in its top three ${Math.round(net.metrics.external_top3 * 100)}% of the time.`;
+    }
     const files = await FilesetResolver.forVisionTasks(WASM);
     const opts = (mode, delegate) => ({ baseOptions: { modelAssetPath: TASK, delegate }, runningMode: mode, numHands: 1,
       minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });

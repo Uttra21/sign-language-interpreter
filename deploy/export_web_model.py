@@ -53,7 +53,12 @@ def main():
     assert diff < 1e-3, diff
 
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps({"classes": classes, "canonical_hand": "Right", "layers": layers}))
+    meta = {}
+    summary = ROOT / "results" / "retrain_summary.json"
+    if summary.exists():
+        d = json.loads(summary.read_text())["deployed"]
+        meta = {"external_top1": round(d["top1"], 4), "external_top3": round(d["top3"], 4)}
+    OUT.write_text(json.dumps({"classes": classes, "canonical_hand": "Right", "layers": layers, "metrics": meta}))
     print(f"Wrote {OUT} ({OUT.stat().st_size / 1e3:.0f} kB); max diff vs PyTorch {diff:.1e}")
 
 

@@ -42,7 +42,7 @@ webcam frame ──► MediaPipe Hand Landmarker ──► 21 landmarks (x, y, z
 
 These numbers say little about real use. Each Kaggle class is about 3,000 frames of one signer filmed against one background, so a random split places near-identical frames in both training and test.
 
-### On the independent dataset (different people and backgrounds)
+### Original model on the independent dataset (different people and backgrounds)
 
 | | Result |
 |---|---:|
@@ -56,6 +56,25 @@ Chance level is about 4%. Letters with a distinctive shape work well: S 97%, K 9
 ![External confusion matrix](results/external_confusion_matrix.png)
 
 Reproduce with `python src/models/evaluate_external.py <folder>` (see below). Per-image results are in [`results/external_eval.csv`](results/external_eval.csv).
+
+### Retrained model: generalising to new signers
+
+[`notebooks/ASL_Landmark_Retraining.ipynb`](notebooks/ASL_Landmark_Retraining.ipynb) retrains the same network. It adds the multi-participant [ASLNow! fingerspelling](https://huggingface.co/datasets/sid220/asl-now-fingerspelling) landmarks (MIT licence) to the Kaggle data and applies landmark augmentation: random mirroring, ±20° rotation, depth scaling and jitter. Kaggle validation frames come from a separate block of each video, which limits near-duplicate leakage. Every setup is scored on the independent photo set above, which is never used for training or model selection.
+
+<!-- RETRAIN:START -->
+Independent test set: 720 photos, hand detected in 91.5%. Mean ± std over 3 seeds.
+
+| Training setup | Top-1 | Top-3 | Top-1 over all photos |
+|---|---:|---:|---:|
+| Kaggle only, no augmentation (original recipe) | 52.5 ± 0.1 | 67.8 ± 0.8 | 48.0 |
+| Kaggle only + augmentation | 59.0 ± 0.3 | 74.9 ± 0.8 | 54.0 |
+| ASLNow! only + augmentation | 64.2 ± 1.6 | 85.6 ± 0.6 | 58.7 |
+| **Kaggle + ASLNow! + augmentation (deployed)** | 73.5 ± 1.4 | 89.0 ± 0.7 | 67.3 |
+
+The deployed model (seed 2) scores **74.4% top-1** and **88.6% top-3** on detected hands.
+<!-- RETRAIN:END -->
+
+The original Kaggle-only model is kept as `models/asl_landmark_kaggle_only.pth`.
 
 ### Browser and Python give the same predictions
 
@@ -71,10 +90,11 @@ sign-language-interpreter/
 ├── deploy/
 │   └── export_web_model.py    exports models/asl_landmark_best.pth for the browser
 ├── models/
-│   ├── asl_landmark_best.pth  landmark network
+│   ├── asl_landmark_best.pth  landmark network (deployed)
 │   └── asl_cnn_best.pth       CNN
 ├── notebooks/
-│   └── ASL_CNN_Training.ipynb CNN training on Colab
+│   ├── ASL_CNN_Training.ipynb       CNN training on Colab
+│   └── ASL_Landmark_Retraining.ipynb landmark model retraining and evaluation
 ├── results/                   evaluation outputs and figures
 ├── src/
 │   ├── data/                  dataset exploration, splits, landmark extraction
